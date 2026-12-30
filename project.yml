@@ -1,0 +1,31 @@
+name: TorrServer
+options:
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  TorrServer:
+    type: application
+    platform: iOS
+    sources: [App.swift]
+    scheme: {}
+    dependencies:
+      - framework: TorrServerKit.xcframework
+        embed: false          # библиотека статическая: линкуется внутрь бинарника
+      - sdk: libresolv.tbd    # нужен сетевому стеку Go
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: TorrServer
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: TorrServer ищет пиры и отдаёт видео по локальной сети.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.torrserver
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
