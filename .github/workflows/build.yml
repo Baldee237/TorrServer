@@ -1,0 +1,80 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Получить TorrServerKit
+        run: |
+          URL=https://github.com/YouROK/TorrServer/releases/latest/download/TorrServer-ios-TorrServerKit.xcframework.zip
+          mkdir vendor
+          if curl -fL --retry 3 -o kit.zip "$URL"; then
+            unzip -q kit.zip -d vendor
+          else
+            echo "В релизе нет архива, собираю из исходников"
+            go install golang.org/x/mobile/cmd/gomobile@latest
+            go install golang.org/x/mobile/cmd/gobind@latest
+            export PATH="$PATH:$(go env GOPATH)/bin"
+            git clone --depth 1 https://github.com/YouROK/TorrServer.git vendor/src
+            (cd vendor/src && ./build-ios.sh)
+          fi
+          KIT=$(find vendor -type d -name TorrServerKit.xcframework | head -n 1)
+          test -n "$KIT" || { echo "XCFramework не найден"; exit 1; }
+          cp -R "$KIT" ./TorrServerKit.xcframework
+          rm -rf vendor kit.zip
+
+      - name: Проверить архитектуру и API
+        run: |
+          BIN=$(find TorrServerKit.xcframework/ios-arm64 -type f -name 'TorrServerKit*' ! -name '*.h' | head -n 1)
+          lipo -info "$BIN"
+          lipo -info "$BIN" | grep -q arm64
+          grep -rh "TorrserverkitSt" TorrServerKit.xcframework/ios-arm64 --include='*.h'
+
+      - name: Создать Xcode-проект
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Собрать Release без подписи
+        run: |
+          set -o pipefail
+          xcodebuild -project TorrServer.xcodeproj -scheme TorrServer \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee xcodebuild.log
+
+      - name: Упаковать IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/TorrServer.app Payload/
+          lipo -info Payload/TorrServer.app/TorrServer
+          zip -qry TorrServer-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TorrServer-unsigned-ipa
+          path: TorrServer-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project
+          path: |
+            TorrServer.xcodeproj
+            App.swift
+            Info.plist
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: xcodebuild.log
